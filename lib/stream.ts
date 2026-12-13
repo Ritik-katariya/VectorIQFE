@@ -17,6 +17,20 @@ export async function postStream(
       headers: { "Content-Type": "application/json" },
     });
 
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "");
+      let message = `Request failed (${res.status})`;
+      if (errText) {
+        try {
+          const parsed = JSON.parse(errText);
+          message = parsed.detail || parsed.error || parsed.message || errText;
+        } catch {
+          message = errText;
+        }
+      }
+      throw new Error(message);
+    }
+
     if (!res.body) throw new Error(`No body: ${res.status}`);
     const contentType = res.headers.get("content-type") || "";
 
@@ -49,7 +63,11 @@ export async function postStream(
             try {
               // Try to parse as JSON to check for type field
               const obj = JSON.parse(data);
-              if (obj.type === "content" && obj.content) {
+              if (obj.type === "error") {
+                h.onError?.(obj.error || obj.message || "Stream error");
+                h.onDone?.();
+                return;
+              } else if (obj.type === "content" && obj.content) {
                 h.onText?.(String(obj.content));
               } else if (!obj.type) {
                 // Legacy format or plain text
@@ -72,7 +90,11 @@ export async function postStream(
           try {
             const obj = JSON.parse(p);
             // Only process content type messages, ignore metadata and final
-            if (obj.type === "content" && obj.content) {
+            if (obj.type === "error") {
+              h.onError?.(obj.error || obj.message || "Stream error");
+              h.onDone?.();
+              return;
+            } else if (obj.type === "content" && obj.content) {
               h.onText?.(String(obj.content));
             }
             // Handle legacy format for backward compatibility
@@ -96,7 +118,11 @@ export async function postStream(
           try {
             const obj = JSON.parse(line);
             // Only process content type messages
-            if (obj.type === "content" && obj.content) {
+            if (obj.type === "error") {
+              h.onError?.(obj.error || obj.message || "Stream error");
+              h.onDone?.();
+              return;
+            } else if (obj.type === "content" && obj.content) {
               h.onText?.(String(obj.content));
             }
             // Ignore metadata, final, and other types
