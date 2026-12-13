@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
-import { Send, Upload, Mic } from "lucide-react";
+import { Send, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import ChatMessage from "./chat-message";
@@ -26,16 +26,12 @@ interface ChatAreaProps {
     role?: "user" | "ai",
     messageId?: string
   ) => void;
-  onMicClick: () => void;
-  isListening: boolean;
   onChatIdChange?: (chatId: string) => void;
 }
 
 export default function ChatArea({
   messages,
   onSendMessage,
-  onMicClick,
-  isListening,
   onChatIdChange,
 }: ChatAreaProps) {
   const [input, setInput] = useState("");
@@ -48,6 +44,11 @@ export default function ChatArea({
   const [currentAssistantMessageId, setCurrentAssistantMessageId] = useState<
     string | null
   >(null);
+  const onSendMessageRef = useRef(onSendMessage);
+
+  useEffect(() => {
+    onSendMessageRef.current = onSendMessage;
+  }, [onSendMessage]);
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -103,7 +104,7 @@ export default function ChatArea({
       query: queryInput,
       ids: allChunkIds,
       namespace: `user-${userId}`,
-      temperature: 0.5,
+      temperature: 0.0,
       top_k: 10,
       base_collection: "knowledge",
     });
@@ -112,40 +113,49 @@ export default function ChatArea({
   // Update assistant message as it streams
   useEffect(() => {
     if (text !== undefined && currentAssistantMessageId) {
-      onSendMessage(text, "ai", currentAssistantMessageId);
+      onSendMessageRef.current(text, "ai", currentAssistantMessageId);
     }
-  }, [text, currentAssistantMessageId, onSendMessage]);
+  }, [text, currentAssistantMessageId]);
 
   // Handle errors
   useEffect(() => {
     if (error && currentAssistantMessageId) {
-      onSendMessage(
+      onSendMessageRef.current(
         `Error: ${error}. Please try again.`,
         "ai",
         currentAssistantMessageId
       );
       setCurrentAssistantMessageId(null);
     }
-  }, [error, currentAssistantMessageId, onSendMessage]);
+  }, [error, currentAssistantMessageId]);
 
   // Save assistant message when streaming completes
   useEffect(() => {
-    if (!isStreaming && text && currentAssistantMessageId && userId) {
-      const finalText = text.trim();
-      if (finalText) {
-        const currentChatId = getFromLocalStorage<string>("chatId");
-        saveMessage({
-          query: finalText,
-          userId: userId,
-          chatId: currentChatId || "",
-          role: "ASSISTANT",
-        }).catch((err) => {
-          console.error("Failed to save assistant message:", err);
-        });
+    if (!isStreaming && currentAssistantMessageId && userId) {
+      if (text) {
+        const finalText = text.trim();
+        if (finalText) {
+          const currentChatId = getFromLocalStorage<string>("chatId");
+          saveMessage({
+            query: finalText,
+            userId: userId,
+            chatId: currentChatId || "",
+            role: "ASSISTANT",
+          }).catch((err) => {
+            console.error("Failed to save assistant message:", err);
+          });
+        }
+        setCurrentAssistantMessageId(null);
+      } else if (!error) {
+        onSendMessageRef.current(
+          "No response received. Please try again.",
+          "ai",
+          currentAssistantMessageId
+        );
+        setCurrentAssistantMessageId(null);
       }
-      setCurrentAssistantMessageId(null);
     }
-  }, [isStreaming, text, currentAssistantMessageId, userId]);
+  }, [isStreaming, text, error, currentAssistantMessageId, userId]);
 
   return (
     <div className="flex h-full w-full justify-center items-center bg-background overflow-hidden">
@@ -205,7 +215,10 @@ export default function ChatArea({
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && e.ctrlKey) handleSend();
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    handleSend();
+                  }
                 }}
                 placeholder="Ask me anything about your documents..."
                 className="min-h-10 sm:min-h-12 max-h-36 resize-none bg-input border border-border/60 rounded-xl text-foreground placeholder:text-muted-foreground focus:border-accent/50 focus:ring-accent/20 pr-10 transition-all text-sm sm:text-base"
@@ -213,20 +226,6 @@ export default function ChatArea({
             </div>
 
             <div className="flex gap-2 justify-center items-center">
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={onMicClick}
-                title="Voice Input"
-                className={`rounded-xl h-10 w-10 sm:h-12 sm:w-12 border-border/70 border shadow-md transition-all ${
-                  isListening
-                    ? "bg-accent/30 text-accent"
-                    : "hover:bg-accent/10"
-                }`}
-              >
-                <Mic size={18} className="sm:size-5" />
-              </Button>
-
               <Button
                 onClick={handleSend}
                 disabled={!input.trim() || isStreaming}
@@ -239,7 +238,7 @@ export default function ChatArea({
           </div>
 
           <p className="text-[10px] sm:text-xs text-muted-foreground mt-2 ml-12 sm:ml-14">
-            Shift + Enter for new line • Ctrl + Enter to send
+            Enter to send • Shift + Enter for new line
           </p>
         </div>
 

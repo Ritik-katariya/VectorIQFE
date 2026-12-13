@@ -14,11 +14,18 @@ export function useQueryStream() {
     setError(null);
     setIsStreaming(true);
 
-    await postStream('/api/query', payload, {
-      onText: (t) => setText((prev) => prev + t),
-      onError: (e) => setError(e instanceof Error ? e.message : String(e)),
-      onDone: () => setIsStreaming(false),
-    });
+    try {
+      await postStream('/api/query', payload, {
+        onText: (t) => setText((prev) => prev + t),
+        onError: (e) => {
+          setError(e instanceof Error ? e.message : String(e));
+          setIsStreaming(false);
+        },
+        onDone: () => setIsStreaming(false),
+      });
+    } finally {
+      setIsStreaming(false);
+    }
   }, []);
 
   return { text, isStreaming, error, run };

@@ -1,9 +1,8 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import Sidebar from "@/components/sidebar";
 import ChatArea from "@/components/chat-area";
-import VoiceVisualizer from "@/components/voice-visualizer";
 import useDataItemStore from "@/store/data-itmes";
 import { getChats, getChatMessages } from "@/server-action/chat.server";
 import { useAuth } from "@clerk/nextjs";
@@ -43,7 +42,6 @@ export default function HomeClient({
     Array<{ id: string; role: "user" | "ai"; content: string }>
   >([]);
   const [currentChatId, setCurrentChatId] = useState<string | null>(null);
-  const [isListening, setIsListening] = useState(false);
   const { setDataItems } = useDataItemStore();
 
   // Sync selected files to Zustand store whenever files change
@@ -68,50 +66,56 @@ export default function HomeClient({
     setFiles((prev) => prev.filter((f) => f.id !== fileId));
   };
 
-  const handleSendMessage = (
-    content: string,
-    role: "user" | "ai" = "user",
-    messageId?: string
-  ) => {
-    if (role === "user") {
-      // Add new user message
-      const userMessage = {
-        id: Math.random().toString(36).substr(2, 9),
-        role: "user" as const,
-        content,
-      };
-      setMessages((prev) => [...prev, userMessage]);
-    } else if (role === "ai") {
-      if (messageId) {
-        // Update or create AI message (streaming)
-        setMessages((prev) => {
-          const existingIndex = prev.findIndex((msg) => msg.id === messageId);
-          if (existingIndex >= 0) {
-            // Update existing message
-            return prev.map((msg) =>
-              msg.id === messageId ? { ...msg, content } : msg
-            );
-          } else {
-            // Create new message with the provided ID
-            const aiMessage = {
-              id: messageId,
-              role: "ai" as const,
-              content,
-            };
-            return [...prev, aiMessage];
-          }
-        });
-      } else {
-        // Add new AI message
-        const aiMessage = {
+  const handleSendMessage = useCallback(
+    (
+      content: string,
+      role: "user" | "ai" = "user",
+      messageId?: string
+    ) => {
+      if (role === "user") {
+        // Add new user message
+        const userMessage = {
           id: Math.random().toString(36).substr(2, 9),
-          role: "ai" as const,
+          role: "user" as const,
           content,
         };
-        setMessages((prev) => [...prev, aiMessage]);
+        setMessages((prev) => [...prev, userMessage]);
+      } else if (role === "ai") {
+        if (messageId) {
+          // Update or create AI message (streaming)
+          setMessages((prev) => {
+            const existingIndex = prev.findIndex((msg) => msg.id === messageId);
+            if (existingIndex >= 0) {
+              if (prev[existingIndex].content === content) {
+                return prev;
+              }
+              // Update existing message
+              return prev.map((msg) =>
+                msg.id === messageId ? { ...msg, content } : msg
+              );
+            } else {
+              // Create new message with the provided ID
+              const aiMessage = {
+                id: messageId,
+                role: "ai" as const,
+                content,
+              };
+              return [...prev, aiMessage];
+            }
+          });
+        } else {
+          // Add new AI message
+          const aiMessage = {
+            id: Math.random().toString(36).substr(2, 9),
+            role: "ai" as const,
+            content,
+          };
+          setMessages((prev) => [...prev, aiMessage]);
+        }
       }
-    }
-  };
+    },
+    []
+  );
 
   // Check localStorage for chatId on mount and load messages
   useEffect(() => {
@@ -221,15 +225,9 @@ export default function HomeClient({
       />
 
       <div className="flex-1 flex flex-col relative h-full">
-        {isListening && (
-          <VoiceVisualizer onClose={() => setIsListening(false)} />
-        )}
-
         <ChatArea
           messages={messages}
           onSendMessage={handleSendMessage}
-          onMicClick={() => setIsListening(!isListening)}
-          isListening={isListening}
           onChatIdChange={(chatId) => {
             setCurrentChatId(chatId);
             // Refresh chat history when a new chat is created
